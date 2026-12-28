@@ -1,1 +1,8 @@
-# photo-piece
+# Aurmikauto Photo
+
+Page à ouvrir sur téléphone : on prend une pièce auto en photo, le décor est remplacé par un fond « AURMIKAUTO » et un texte (ex. « Citroën C3 ») est posé sur le côté.
+
+- Tout se passe dans le téléphone, aucune photo n'est envoyée.
+- S'installe sur l'écran d'accueil (PWA).
+- Détourage : [@imgly/background-removal](https://github.com/imgly/background-removal-js) 1.7.0 (AGPL-3.0), chargé depuis jsDelivr et staticimgly.com.
+- Police : Barlow Condensed (SIL Open Font License 1.1).

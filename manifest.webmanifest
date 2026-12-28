@@ -1,0 +1,15 @@
+{
+  "name": "Aurmikauto Photo",
+  "short_name": "Aurmikauto",
+  "description": "Photos de pièces auto sur fond Aurmikauto, avec texte.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14171b",
+  "theme_color": "#14171b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

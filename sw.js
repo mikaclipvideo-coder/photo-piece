@@ -1,7 +1,7 @@
 // Garde la page et l'outil de détourage en mémoire pour marcher sans internet.
 // Le site des dés partage la même adresse : ne jamais effacer ses caches.
-const PAGE = 'aurmikauto-photo-v5', OUTIL = 'aurmikauto-outil-1.7.0';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+const PAGE = 'aurmikauto-photo-v6', OUTIL = 'aurmikauto-outil-1.7.0';
+const FILES = ['./', 'index.html', 'app.js', 'references.js', 'ia.js', 'lib/pieces.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'lib/barlow-condensed-800-italic.woff2', 'lib/barlow-condensed-600.woff2'];
 
 self.addEventListener('install', e => {
@@ -28,7 +28,7 @@ const isoler = res => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || !u.protocol.startsWith('http')) return;
-  if (u.hostname === 'staticimgly.com' || u.hostname === 'cdn.jsdelivr.net') {
+  if (u.hostname === 'staticimgly.com' || u.hostname === 'cdn.jsdelivr.net' || u.hostname === 'huggingface.co') {
     // Fichiers à version fixe : mémoire d'abord.
     e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => ranger(OUTIL, e.request, res))));
   } else if (u.origin === location.origin) {

@@ -21,7 +21,7 @@ main{max-width:560px;margin:0 auto;padding:12px 16px}
 h1{font:italic 800 26px/1 "Barlow Condensed",sans-serif;margin:4px 0 12px;letter-spacing:.02em}
 h1 span{color:#ff5a36}
 #vue{position:sticky;top:env(safe-area-inset-top);z-index:2;box-shadow:0 0 0 6px #14171b;background:#0d0f12;border-radius:10px;overflow:hidden}
-canvas#c{display:block;margin:auto;max-width:100%;max-height:48svh;touch-action:none}
+canvas#c{display:block;margin:auto;max-width:100%;max-height:48svh;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #attente{position:absolute;inset:0;background:#0d0f12d9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 #barre{width:70%;height:6px;border-radius:3px;background:#333a42;overflow:hidden}
 #barre i{display:block;height:100%;width:0;background:#ff5a36;transition:width .2s}
@@ -47,6 +47,7 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 #mini .ouvre.on{border-color:#ff5a36;background:#262c33}
 #mini img{width:100%;height:100%;object-fit:contain;display:block}
 #mini .suppr{width:100%;min-height:44px;margin-top:4px;padding:6px;font-size:16px}
+.croix{flex:none;width:48px;padding:0;font-size:20px}
 .libre{display:flex;gap:8px;margin-top:8px}.libre input{margin:0;min-width:0;flex:1}
 #couleurs button{border:3px solid transparent;min-height:44px}#couleurs button.on{border-color:#6db8ff}
 #ok{margin:10px 0 0;color:#9fe0b0}
@@ -86,19 +87,17 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
   <div id="mini"></div>
 </div>
 
-<label class="t">Texte sur la photo<input type="text" id="texte" maxlength="40" placeholder="Citroën C3" autocomplete="off"></label>
-<label class="t">Deuxième ligne, si besoin<input type="text" id="texte2" maxlength="60" placeholder="Phare avant gauche" autocomplete="off"></label>
-<label class="t">Place du texte</label>
-<div class="l" id="places"><button data-v="gauche">Gauche</button><button data-v="droite">Droite</button><button data-v="haut">Haut</button><button data-v="bas">Bas</button></div>
-
-<label class="t">Texte à placer où tu veux</label>
-<div id="libres"></div>
-<div class="l"><button id="ajouter">Ajouter un texte</button></div>
+<label class="t">Textes sur la photo</label>
+<div id="lignes"></div>
+<div class="l"><button id="ajouter">+ Ajouter une ligne</button></div>
+<p class="p">Pour déplacer un texte, pose le doigt dessus dans la photo et fais-le glisser.</p>
 <div id="reglLibre" hidden>
-  <p class="p">Pose le doigt sur le texte dans la photo et fais-le glisser. Avec deux doigts, tu l'agrandis ou tu le tournes.</p>
-  <label class="t">Taille du texte<input type="range" id="tailleLibre" min="3" max="30" step=".5"></label>
+  <label class="t">Taille du texte choisi<input type="range" id="tailleLibre" min="3" max="30" step=".5"></label>
   <div class="l" id="couleurs"></div>
+  <div class="l"><button id="ranger">Remettre ce texte dans la bande</button></div>
 </div>
+<label class="t">Place de la bande</label>
+<div class="l" id="places"><button data-v="gauche">Gauche</button><button data-v="droite">Droite</button><button data-v="haut">Haut</button><button data-v="bas">Bas</button></div>
 
 <label class="t">Fond</label>
 <div class="fonds" id="fonds"></div>
@@ -109,7 +108,7 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 <label class="c"><input type="checkbox" id="detourer">Enlever le décor derrière la pièce</label>
 <label class="t">Nom écrit dans le fond<input type="text" id="marque" maxlength="24" autocomplete="off"></label>
 <p class="p">Les photos restent dans ton téléphone, rien n'est envoyé.</p>
-<p class="p">Version 4</p>
+<p class="p">Version 5</p>
 <button id="nouvelle" hidden style="width:100%;margin-top:10px">Nouvelle version prête : appuyer pour l'avoir</button>
 </main>
 
@@ -127,8 +126,16 @@ const NOMS = {graphite:'Gris foncé', blanc:'Blanc', bleu:'Bleu', rouge:'Rouge',
 const FORMATS = {carre:[1600,1600], portrait:[1440,1800], paysage:[1800,1350]};
 const CLE = 'aurmikauto-photo';
 
-let R = {texte:'', texte2:'', place:'gauche', fond:'graphite', format:'carre', detourer:true, marque:'AURMIKAUTO'};
+let R = {place:'gauche', fond:'graphite', format:'carre', detourer:true, marque:'AURMIKAUTO'};
 try { R = {...R, ...JSON.parse(localStorage.getItem(CLE) || '{}')}; } catch {}
+// Une ligne est dans la bande, ou libre : x et y (part de l'image), s (taille), r (angle), c (couleur).
+const ligneNeuve = (t = '') => ({t, libre:false, x:.5, y:.5, s:.1, r:0, c:'#ffffff'});
+const reprendre = (r, libres = []) => {   // photos et réglages des versions d'avant
+  const l = [r.texte, r.texte2].filter(t => t?.trim()).map(ligneNeuve).concat(libres.map(x => ({...x, libre:true})));
+  return l.length ? l : [ligneNeuve()];
+};
+if (!Array.isArray(R.lignes)) R.lignes = reprendre(R);
+delete R.texte; delete R.texte2;
 const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(R)); } catch {} };
 
 let orig = null, coupe = null;       // photo entière, photo détourée
@@ -136,7 +143,8 @@ let pos = {x:0, y:0, s:1, r:0};      // place de la pièce dans l'image finale
 let echec = false;                   // détourage raté sur cette photo : on la garde entière
 const decoupe = () => R.detourer && !echec;
 let courant = null;                   // photo de « Mes photos » en cours de modification
-let libres = [], choisi = -1;          // textes libres : t, x et y (part de l'image), s (taille), r (angle), c (couleur)
+let choisi = -1;                      // numéro de la ligne choisie
+let bougee = false;                   // la pièce a été placée à la main
 const COULEURS = {'#ffffff':'Blanc', '#15181c':'Noir', '#e23a17':'Rouge', '#ffd22e':'Jaune'};
 let retouche = false, gomme = true, passe = [], tour = 0;
 
@@ -161,35 +169,45 @@ function fond(x, W, H, f) {
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   motif(x, W, H, f.nom, Math.min(W, H) * .062, 1.45);
 }
+const dansBande = () => R.lignes.filter(l => !l.libre && l.t.trim());
 function zone(W, H) {                // partie libre à côté de la bande de texte
-  const z = {x:0, y:0, w:W, h:H, b:0};
-  if (!R.texte.trim() && !R.texte2.trim()) return z;
-  const b = z.b = Math.min(W, H) * (R.texte.trim() && R.texte2.trim() ? .2 : .15);
+  const z = {x:0, y:0, w:W, h:H, b:0}, n = dansBande().length;
+  if (!n) return z;
+  const b = z.b = Math.min(W, H) * (n === 1 ? .15 : Math.min(.4, .2 + .06 * (n - 2)));
   if (R.place === 'gauche') { z.x = b; z.w -= b; }
   if (R.place === 'droite') z.w -= b;
   if (R.place === 'haut') { z.y = b; z.h -= b; }
   if (R.place === 'bas') z.h -= b;
   return z;
 }
-function ligne(x, t, y, px, max, gras) {
-  x.font = police(px, gras);
-  const l = x.measureText(t).width;
-  if (l > max) x.font = police(px * max / l, gras);
-  x.fillText(t, 0, y);
+function axe(W, H, b) {              // centre et sens de la bande
+  if (R.place === 'gauche') return {x:b / 2, y:H / 2, r:-Math.PI / 2, L:H};
+  if (R.place === 'droite') return {x:W - b / 2, y:H / 2, r:Math.PI / 2, L:H};
+  return {x:W / 2, y:R.place === 'haut' ? b / 2 : H - b / 2, r:0, L:W};
 }
-function bande(x, W, H, f, b) {
+function rangees(x, W, H) {          // place de chaque ligne dans la bande
+  const ls = dansBande(), b = zone(W, H).b, u = Math.min(W, H), L = axe(W, H, b).L;
+  const px = ls.map((l, i) => u * (i ? .055 : ls.length > 1 ? .105 : .115));
+  const total = px.reduce((a, p) => a + p * 1.15, 0), k = Math.min(1, b * .94 / total);
+  let y = -total * k / 2;
+  return ls.map((l, i) => {
+    const h = px[i] * 1.15 * k; let p = px[i] * k; x.font = police(p, !i);
+    let w = x.measureText(l.t).width; if (w > L * .92) { p *= L * .92 / w; w = L * .92; }
+    y += h; return {l, gras:!i, px:p, w, y:y - h / 2 + p * .03};
+  });
+}
+function cadreBleu(x, w, px) { x.save(); x.setLineDash([14, 10]); x.lineWidth = 4; x.strokeStyle = '#6db8ff'; x.strokeRect(-w / 2 - 18, -px * .6, w + 36, px * 1.2); x.restore(); }
+function bande(x, W, H, f, b, final) {
   if (!b) return;
-  const cote = R.place === 'gauche' || R.place === 'droite', L = cote ? H : W;
-  x.save();
-  if (R.place === 'gauche') { x.translate(b / 2, H / 2); x.rotate(-Math.PI / 2); }
-  if (R.place === 'droite') { x.translate(W - b / 2, H / 2); x.rotate(Math.PI / 2); }
-  if (R.place === 'haut') x.translate(W / 2, b / 2);
-  if (R.place === 'bas') x.translate(W / 2, H - b / 2);
-  x.fillStyle = f.bande; x.fillRect(-L / 2, -b / 2, L, b);
-  x.fillStyle = f.txt; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const u = Math.min(W, H), t1 = R.texte.trim(), t2 = R.texte2.trim(), max = L * .92;
-  if (t1 && t2) { ligne(x, t1, -b * .15, u * .105, max, true); ligne(x, t2, b * .28, u * .055, max, false); }
-  else ligne(x, t1 || t2, b * .03, u * .115, max, true);
+  const a = axe(W, H, b);
+  x.save(); x.translate(a.x, a.y); x.rotate(a.r);
+  x.fillStyle = f.bande; x.fillRect(-a.L / 2, -b / 2, a.L, b);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const g of rangees(x, W, H)) {
+    x.save(); x.translate(0, g.y); x.font = police(g.px, g.gras); x.fillStyle = f.txt; x.fillText(g.l.t, 0, 0);
+    if (g.l === R.lignes[choisi] && !final) cadreBleu(x, g.w, g.px);
+    x.restore();
+  }
   x.restore();
 }
 function mesure(x, l, W, H) {         // taille réelle du texte libre, limitée à la largeur de l'image
@@ -199,25 +217,34 @@ function mesure(x, l, W, H) {         // taille réelle du texte libre, limitée
   return {px, w};
 }
 function textesLibres(x, W, H, final) {
-  libres.forEach((l, i) => {
-    if (!l.t.trim()) return;
+  R.lignes.forEach((l, i) => {
+    if (!l.libre || !l.t.trim()) return;
     const {px, w} = mesure(x, l, W, H);
     x.save(); x.translate(l.x * W, l.y * H); x.rotate(l.r);
     x.font = police(px); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
     x.lineWidth = px * .14; x.strokeStyle = l.c === '#15181c' || l.c === '#e23a17' ? '#fff' : '#15181c';
     x.strokeText(l.t, 0, 0); x.fillStyle = l.c; x.fillText(l.t, 0, 0);
-    if (i === choisi && !final) { x.setLineDash([14, 10]); x.lineWidth = 4; x.strokeStyle = '#6db8ff'; x.strokeRect(-w / 2 - 18, -px * .6, w + 36, px * 1.2); }
+    if (i === choisi && !final) cadreBleu(x, w, px);
     x.restore();
   });
 }
-function touche(p) {                 // quel texte libre est sous le doigt ?
+function touche(p) {                 // quel texte est sous le doigt ? (-1 : aucun)
   const [W, H] = FORMATS[R.format], x = $('c').getContext('2d'); let t = -1;
+  const local = (cx, cy, r) => { const a = p.x - cx, b = p.y - cy, c = Math.cos(-r), s = Math.sin(-r); return [a * c - b * s, a * s + b * c]; };
   x.save();
-  libres.forEach((l, i) => {
-    if (!l.t.trim()) return;
-    const {px, w} = mesure(x, l, W, H), a = p.x - l.x * W, b = p.y - l.y * H, c = Math.cos(-l.r), s = Math.sin(-l.r);
-    if (Math.abs(a * c - b * s) < w / 2 + 40 && Math.abs(a * s + b * c) < Math.max(px * .6, 80)) t = i;
+  R.lignes.forEach((l, i) => {
+    if (!l.libre || !l.t.trim()) return;
+    const {px, w} = mesure(x, l, W, H), [a, b] = local(l.x * W, l.y * H, l.r);
+    if (Math.abs(a) < w / 2 + 40 && Math.abs(b) < Math.max(px * .6, 80)) t = i;
   });
+  const b = zone(W, H).b;
+  if (t < 0 && b) {                  // dans la bande : la ligne la plus proche du doigt
+    const m = axe(W, H, b), [u, v] = local(m.x, m.y, m.r); let mieux = 1e9;
+    if (Math.abs(v) < b / 2 + 30) for (const g of rangees(x, W, H)) {
+      const e = Math.abs(v - g.y);
+      if (Math.abs(u) < g.w / 2 + 80 && e < mieux) { mieux = e; t = R.lignes.indexOf(g.l); }
+    }
+  }
   x.restore(); return t;
 }
 function dessiner(cv, larg, final) {
@@ -234,7 +261,7 @@ function dessiner(cv, larg, final) {
     x.drawImage(im, -im.width / 2, -im.height / 2);
     x.restore();
   }
-  bande(x, W, H, f, z.b);
+  bande(x, W, H, f, z.b, final);
   textesLibres(x, W, H, final);
   if (!im && !final) {
     x.fillStyle = R.fond === 'blanc' || R.fond === 'jaune' ? '#15181c' : '#fff';
@@ -261,7 +288,7 @@ function cadre(im) {                 // rectangle réellement occupé par la pi�
   return {x:a * q, y:b * q, w:(e - a + 1) * q, h:(g - b + 1) * q};
 }
 function recentrer() {
-  const im = decoupe() ? coupe : orig; if (!im) return;
+  bougee = false; const im = decoupe() ? coupe : orig; if (!im) return;
   const [W, H] = FORMATS[R.format], z = zone(W, H);
   const r = (decoupe() && cadre(im)) || {x:0, y:0, w:im.width, h:im.height};
   const s = Math.min(z.w * .88 / r.w, z.h * .88 / r.h);
@@ -277,7 +304,7 @@ function attente(t, p = 0) { $('attente').hidden = !t; if (t) { $('etape').textC
 async function ouvrir(fichier) {
   if (!fichier) return;
   const n = ++tour; dire(''); modeRetouche(false); attente('Ouverture de la photo…');
-  const url = URL.createObjectURL(fichier), avant = !!orig;
+  const url = URL.createObjectURL(fichier);
   try {
     const i = new Image(); i.src = url; await i.decode();
     if (n !== tour) return;
@@ -285,7 +312,6 @@ async function ouvrir(fichier) {
     orig = toile(Math.round(i.naturalWidth * k), Math.round(i.naturalHeight * k));
     orig.getContext('2d').drawImage(i, 0, 0, orig.width, orig.height);
     coupe = null; echec = false; passe = []; courant = null; galerie();
-    if (avant) { libres = []; lignes(); choisir(-1); }   // nouvelle pièce : on repart sans les anciens textes
   } catch {
     if (n === tour) { attente(); dire("Cette photo ne s'ouvre pas. Essaie avec une autre."); }
     return;
@@ -345,7 +371,7 @@ function modeRetouche(v) {
   $('retouche').textContent = v ? 'Retouche terminée' : 'Retoucher le détourage';
   $('retouche').classList.toggle('on', v); maj();
 }
-const doigts = new Map(); let dernier = null, surTexte = false;
+const doigts = new Map(); let dernier = null, surTexte = false, depart = null;
 const point = e => { const r = $('c').getBoundingClientRect(), W = FORMATS[R.format][0]; return {x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * W / r.width}; };
 const dansPiece = p => {
   const a = p.x - pos.x, b = p.y - pos.y, c = Math.cos(-pos.r), s = Math.sin(-pos.r);
@@ -366,7 +392,9 @@ function trait(p, q) {
 }
 const cv = $('c');
 cv.addEventListener('pointerdown', e => {
+  if (document.activeElement?.matches('input')) document.activeElement.blur();   // ferme le clavier
   const p = point(e);
+  if (!doigts.size) depart = p;
   if (!doigts.size && !retouche) { const t = touche(p); surTexte = t >= 0; if (t !== choisi) choisir(t); }
   if (!surTexte && !(decoupe() ? coupe : orig)) return;
   cv.setPointerCapture(e.pointerId); doigts.set(e.pointerId, p);
@@ -381,14 +409,19 @@ cv.addEventListener('pointermove', e => {
   const avant = doigts.get(e.pointerId); if (!avant) return;
   const p = point(e); doigts.set(e.pointerId, p);
   if (retouche) { if (doigts.size === 1) trait(avant, p); return; }
-  const l = surTexte && libres[choisi], [W, H] = FORMATS[R.format];
+  const l = surTexte && R.lignes[choisi], [W, H] = FORMATS[R.format];
   const placer = (dx, dy) => { l.x = Math.min(1, Math.max(0, l.x + dx / W)); l.y = Math.min(1, Math.max(0, l.y + dy / H)); };
+  if (l && !l.libre) {               // on sort la ligne de la bande dès que le doigt glisse vraiment
+    if (Math.hypot(p.x - depart.x, p.y - depart.y) < 35) return;
+    selonBande(() => { l.libre = true; l.x = p.x / W; l.y = p.y / H; l.r = 0; }); choisir(choisi); return;
+  }
   if (l && doigts.size === 1) { placer(p.x - avant.x, p.y - avant.y); maj(); return; }
-  if (doigts.size === 1) { pos.x += p.x - avant.x; pos.y += p.y - avant.y; maj(); return; }
+  if (doigts.size === 1) { bougee = true; pos.x += p.x - avant.x; pos.y += p.y - avant.y; maj(); return; }
   const [a, b] = [...doigts.values()], m = {x:(a.x + b.x) / 2, y:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y), r:Math.atan2(b.y - a.y, b.x - a.x)};
   if (l) {
     if (dernier && dernier.d) { l.s = Math.min(.3, Math.max(.03, l.s * m.d / dernier.d)); l.r += m.r - dernier.r; placer(m.x - dernier.x, m.y - dernier.y); $('tailleLibre').value = l.s * 100; maj(); }
   } else if (dernier && dernier.d) {
+    bougee = true;
     const s = Math.min(20, Math.max(.05, pos.s * m.d / dernier.d)), k = s / pos.s, r = m.r - dernier.r;
     const dx = (pos.x - dernier.x) * k, dy = (pos.y - dernier.y) * k;
     pos = {s, r:pos.r + r, x:m.x + dx * Math.cos(r) - dy * Math.sin(r), y:m.y + dx * Math.sin(r) + dy * Math.cos(r)};
@@ -396,41 +429,48 @@ cv.addEventListener('pointermove', e => {
   }
   dernier = m;
 });
-for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { doigts.delete(e.pointerId); dernier = null; });
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { doigts.delete(e.pointerId); dernier = null; garder(); });
+// iPhone : sans ça, l'appui long ouvre la loupe au lieu de déplacer.
+cv.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
 cv.addEventListener('wheel', e => { if (!orig || retouche) return; e.preventDefault(); pos.s = Math.min(20, Math.max(.05, pos.s * (e.deltaY < 0 ? 1.06 : .94))); maj(); }, {passive:false});
 
-// ---------- Textes libres ----------
+// ---------- Lignes de texte ----------
 function choisir(i) {
-  choisi = i; const l = libres[i]; $('reglLibre').hidden = !l;
+  choisi = i; const l = R.lignes[i]; $('reglLibre').hidden = !l?.libre;
   if (l) { $('tailleLibre').value = l.s * 100; for (const b of $('couleurs').children) { b.classList.toggle('on', b.dataset.v === l.c); b.setAttribute('aria-pressed', b.dataset.v === l.c); } }
   maj();
 }
+function selonBande(faire) {         // si la bande change de taille, la pièce suit (sauf si elle a été placée à la main)
+  const T = FORMATS[R.format], avant = zone(...T).b; faire(); garder();
+  if (zone(...T).b !== avant && !bougee) recentrer();
+  maj();
+}
 function lignes() {
-  $('libres').replaceChildren(...libres.map((l, i) => {
+  $('lignes').replaceChildren(...R.lignes.map((l, i) => {
     const d = document.createElement('div'), t = document.createElement('input'), x = document.createElement('button');
-    d.className = 'libre'; t.type = 'text'; t.maxLength = 40; t.value = l.t; t.placeholder = 'Prix, état, référence…'; t.autocomplete = 'off';
-    t.setAttribute('aria-label', 'Texte à placer ' + (i + 1));
-    t.oninput = () => { l.t = t.value; maj(); }; t.onfocus = () => { if (retouche) modeRetouche(false); choisir(i); };
-    x.textContent = 'Supprimer'; x.onclick = () => { libres.splice(i, 1); lignes(); choisir(-1); };
+    d.className = 'libre'; t.type = 'text'; t.maxLength = 60; t.value = l.t; t.placeholder = i ? 'Prix, état, référence…' : 'Citroën C3'; t.autocomplete = 'off';
+    t.setAttribute('aria-label', 'Ligne ' + (i + 1)); t.enterKeyHint = 'done';
+    t.oninput = () => selonBande(() => { l.t = t.value; });
+    t.onfocus = () => { if (retouche) modeRetouche(false); choisir(i); };
+    t.onkeydown = e => { if (e.key === 'Enter') t.blur(); };
+    x.className = 'croix'; x.textContent = '✕'; x.setAttribute('aria-label', 'Supprimer la ligne ' + (i + 1));
+    x.onclick = () => { selonBande(() => { R.lignes.splice(i, 1); if (!R.lignes.length) R.lignes.push(ligneNeuve()); }); lignes(); choisir(-1); };
     d.append(t, x); return d;
   }));
 }
-$('ajouter').onclick = () => {
-  const [W, H] = FORMATS[R.format], z = zone(W, H);
-  libres.push({t:'', x:(z.x + z.w / 2) / W, y:(z.y + z.h * (.15 + .14 * (libres.length % 6))) / H, s:.1, r:0, c:'#ffffff'});
-  lignes(); $('libres').lastChild.firstChild.focus();
-};
-$('tailleLibre').oninput = e => { if (libres[choisi]) { libres[choisi].s = e.target.value / 100; maj(); } };
+$('ajouter').onclick = () => { R.lignes.push(ligneNeuve()); garder(); lignes(); $('lignes').lastChild.firstChild.focus(); };
+$('ranger').onclick = () => { const l = R.lignes[choisi]; if (l) { selonBande(() => { l.libre = false; }); choisir(choisi); } };
+$('tailleLibre').oninput = e => { if (R.lignes[choisi]) { R.lignes[choisi].s = e.target.value / 100; garder(); maj(); } };
 for (const k in COULEURS) {
   const b = document.createElement('button'); b.dataset.v = k; b.textContent = COULEURS[k]; b.style.background = k; b.style.color = k === '#ffffff' || k === '#ffd22e' ? '#15181c' : '#fff';
-  b.onclick = () => { if (libres[choisi]) { libres[choisi].c = k; choisir(choisi); } }; $('couleurs').append(b);
+  b.onclick = () => { if (R.lignes[choisi]) { R.lignes[choisi].c = k; garder(); choisir(choisi); } }; $('couleurs').append(b);
 }
 
 // ---------- Sortie ----------
 async function fichier() {
   const c = toile(1, 1); dessiner(c, FORMATS[R.format][0], true);
   const b = await new Promise(o => c.toBlob(o, 'image/jpeg', .93));
-  const nom = ['aurmikauto', R.texte, R.texte2].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const nom = ['aurmikauto', ...R.lignes.map(l => l.t)].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '');
   const h = new Date(), d = [h.getHours(), h.getMinutes(), h.getSeconds()].map(v => String(v).padStart(2, '0')).join('');
   return new File([b], `${nom}-${d}.jpg`, {type:'image/jpeg'});
 }
@@ -454,7 +494,7 @@ $('partager').onclick = async () => {
 };
 
 // ---------- Mes photos (gardées dans le téléphone) ----------
-const GARDES = ['texte', 'texte2', 'place', 'fond', 'format', 'detourer'], MAX = 40;
+const GARDES = ['lignes', 'place', 'fond', 'format', 'detourer'], MAX = 40;
 const base = new Promise((ok, non) => {
   const o = indexedDB.open(CLE, 1);
   o.onupgradeneeded = () => o.result.createObjectStore('photos', {keyPath:'id'});
@@ -469,7 +509,7 @@ const enBlob = (c, type, q) => new Promise(o => c.toBlob(o, type, q));
 async function garderPhoto() {
   const id = courant ??= Date.now(), im = orig, dec = coupe, m = toile(1, 1);
   dessiner(m, 360, true);
-  const f = {id, pos:{...pos}, echec, libres:libres.map(l => ({...l})), r:Object.fromEntries(GARDES.map(k => [k, R[k]]))};
+  const f = {id, pos:{...pos}, echec, r:structuredClone(Object.fromEntries(GARDES.map(k => [k, R[k]])))};
   try {
     [f.orig, f.coupe, f.mini] = await Promise.all([enBlob(im, 'image/jpeg', .93), dec ? enBlob(dec, 'image/png') : null, enBlob(m, 'image/jpeg', .85)]);
     await stock('readwrite', s => s.put(f));
@@ -488,9 +528,12 @@ async function rouvrir(id) {
     const f = await stock('readonly', s => s.get(id));
     const [o, c] = await Promise.all([enToile(f.orig), f.coupe && enToile(f.coupe)]);
     if (n !== tour) return;
-    orig = o; coupe = c || null; echec = f.echec; pos = {...f.pos}; passe = []; courant = id; Object.assign(R, f.r); garder();
-    $('texte').value = R.texte; $('texte2').value = R.texte2; $('detourer').checked = R.detourer;
-    libres = (f.libres || []).map(l => ({...l})); choisi = -1; lignes();
+    orig = o; coupe = c || null; echec = f.echec; pos = {...f.pos}; passe = []; courant = id; bougee = true;
+    const lg = structuredClone(f.r.lignes || reprendre(f.r, f.libres));
+    for (const k of GARDES) if (k in f.r) R[k] = f.r[k];
+    R.lignes = lg; garder();
+    $('detourer').checked = R.detourer;
+    lignes(); choisir(-1);
     voirChoix.forEach(v => v());
     $('actions').hidden = false; attente(); boutons(); maj(); galerie(); scrollTo({top:0, behavior:'smooth'});
   } catch (e) { console.error(e); if (n === tour) { attente(); boutons(); dire('Cette photo ne s’ouvre plus.'); } }
@@ -504,7 +547,7 @@ async function galerie() {
   $('mes').hidden = !l.length;
   $('mini').replaceChildren(...l.map(f => {
     const d = document.createElement('div'), b = document.createElement('button'), x = document.createElement('button'), i = new Image();
-    const nom = [f.r.texte, f.r.texte2].filter(Boolean).join(', ') || 'photo sans texte';
+    const nom = (f.r.lignes || reprendre(f.r, f.libres)).map(l => l.t).filter(Boolean).join(', ') || 'photo sans texte';
     i.src = URL.createObjectURL(f.mini); i.alt = ''; liens.push(i.src);
     b.className = 'ouvre' + (f.id === courant ? ' on' : ''); b.setAttribute('aria-label', 'Modifier ' + nom); b.append(i); b.onclick = () => rouvrir(f.id);
     x.className = 'suppr'; x.textContent = 'Supprimer'; x.setAttribute('aria-label', 'Supprimer ' + nom);
@@ -521,14 +564,8 @@ $('recentrer').onclick = recentrer;
 $('retouche').onclick = () => modeRetouche(!retouche);
 $('gomme').onclick = $('remettre').onclick = e => { gomme = e.currentTarget.id === 'gomme'; $('gomme').classList.toggle('on', gomme); $('remettre').classList.toggle('on', !gomme); };
 $('annuler').onclick = () => { const s = passe.pop(); if (s) { coupe = s; maj(); boutons(); } };
-for (const i of ['texte', 'texte2', 'marque']) {
-  $(i).value = R[i];
-  $(i).oninput = () => {
-    const avant = zone(...FORMATS[R.format]).b; R[i] = $(i).value; garder();
-    if (i === 'marque') vignettes();
-    zone(...FORMATS[R.format]).b !== avant ? (maj(), recentrer()) : maj();
-  };
-}
+$('marque').value = R.marque;
+$('marque').oninput = e => { R.marque = e.target.value; garder(); vignettes(); maj(); };
 const voirChoix = [];
 function choix(id, cle) {
   const bs = [...$(id).children], voir = () => bs.forEach(b => { b.classList.toggle('on', b.dataset.v === R[cle]); b.setAttribute('aria-pressed', b.dataset.v === R[cle]); });
@@ -550,7 +587,7 @@ $('detourer').onchange = async e => {
   boutons(); maj();
 };
 
-maj(); galerie();
+lignes(); maj(); galerie();
 Promise.all([document.fonts.load('italic 800 40px "Barlow Condensed"'), document.fonts.load('600 40px "Barlow Condensed"')]).finally(() => { vignettes(); maj(); });
 if ('serviceWorker' in navigator) {
   // Première visite : on recharge une fois pour que le détourage rapide soit actif.
@@ -563,7 +600,7 @@ if ('serviceWorker' in navigator) {
   $('nouvelle').onclick = () => location.reload();
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!deja) { deja = true; vite(); return; }
-    if (orig || $('texte').matches(':focus')) $('nouvelle').hidden = false; else location.reload();
+    if (orig || document.activeElement?.matches('input[type=text]')) $('nouvelle').hidden = false; else location.reload();
   });
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); if (navigator.serviceWorker.controller) vite(); }).catch(() => {});

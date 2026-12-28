@@ -1,6 +1,6 @@
 // Garde la page et l'outil de détourage en mémoire pour marcher sans internet.
 // Le site des dés partage la même adresse : ne jamais effacer ses caches.
-const PAGE = 'aurmikauto-photo-v4', OUTIL = 'aurmikauto-outil-1.7.0';
+const PAGE = 'aurmikauto-photo-v5', OUTIL = 'aurmikauto-outil-1.7.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'lib/barlow-condensed-800-italic.woff2', 'lib/barlow-condensed-600.woff2'];
 

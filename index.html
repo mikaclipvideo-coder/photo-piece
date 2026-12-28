@@ -47,6 +47,8 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 #mini .ouvre.on{border-color:#ff5a36;background:#262c33}
 #mini img{width:100%;height:100%;object-fit:contain;display:block}
 #mini .suppr{width:100%;min-height:44px;margin-top:4px;padding:6px;font-size:16px}
+.libre{display:flex;gap:8px;margin-top:8px}.libre input{margin:0;min-width:0;flex:1}
+#couleurs button{border:3px solid transparent;min-height:44px}#couleurs button.on{border-color:#6db8ff}
 #ok{margin:10px 0 0;color:#9fe0b0}
 .p{color:#b3bcc6;font-size:16px;margin:8px 0 0}
 </style>
@@ -89,6 +91,15 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 <label class="t">Place du texte</label>
 <div class="l" id="places"><button data-v="gauche">Gauche</button><button data-v="droite">Droite</button><button data-v="haut">Haut</button><button data-v="bas">Bas</button></div>
 
+<label class="t">Texte à placer où tu veux</label>
+<div id="libres"></div>
+<div class="l"><button id="ajouter">Ajouter un texte</button></div>
+<div id="reglLibre" hidden>
+  <p class="p">Pose le doigt sur le texte dans la photo et fais-le glisser. Avec deux doigts, tu l'agrandis ou tu le tournes.</p>
+  <label class="t">Taille du texte<input type="range" id="tailleLibre" min="3" max="30" step=".5"></label>
+  <div class="l" id="couleurs"></div>
+</div>
+
 <label class="t">Fond</label>
 <div class="fonds" id="fonds"></div>
 
@@ -96,7 +107,6 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 <div class="l" id="formats"><button data-v="carre">Carré</button><button data-v="portrait">Portrait</button><button data-v="paysage">Paysage</button></div>
 
 <label class="c"><input type="checkbox" id="detourer">Enlever le décor derrière la pièce</label>
-<label class="c" style="margin-top:0"><input type="checkbox" id="filigrane">Écrire aussi le nom par-dessus la pièce</label>
 <label class="t">Nom écrit dans le fond<input type="text" id="marque" maxlength="24" autocomplete="off"></label>
 <p class="p">Les photos restent dans ton téléphone, rien n'est envoyé.</p>
 </main>
@@ -115,7 +125,7 @@ const NOMS = {graphite:'Gris foncé', blanc:'Blanc', bleu:'Bleu', rouge:'Rouge',
 const FORMATS = {carre:[1600,1600], portrait:[1440,1800], paysage:[1800,1350]};
 const CLE = 'aurmikauto-photo';
 
-let R = {texte:'', texte2:'', place:'gauche', fond:'graphite', format:'carre', detourer:true, filigrane:false, marque:'AURMIKAUTO'};
+let R = {texte:'', texte2:'', place:'gauche', fond:'graphite', format:'carre', detourer:true, marque:'AURMIKAUTO'};
 try { R = {...R, ...JSON.parse(localStorage.getItem(CLE) || '{}')}; } catch {}
 const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(R)); } catch {} };
 
@@ -124,6 +134,8 @@ let pos = {x:0, y:0, s:1, r:0};      // place de la pièce dans l'image finale
 let echec = false;                   // détourage raté sur cette photo : on la garde entière
 const decoupe = () => R.detourer && !echec;
 let courant = null;                   // photo de « Mes photos » en cours de modification
+let libres = [], choisi = -1;          // textes libres : t, x et y (part de l'image), s (taille), r (angle), c (couleur)
+const COULEURS = {'#ffffff':'Blanc', '#15181c':'Noir', '#e23a17':'Rouge', '#ffd22e':'Jaune'};
 let retouche = false, gomme = true, passe = [], tour = 0;
 
 const toile = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -178,6 +190,34 @@ function bande(x, W, H, f, b) {
   else ligne(x, t1 || t2, b * .03, u * .115, max, true);
   x.restore();
 }
+function mesure(x, l, W, H) {         // taille réelle du texte libre, limitée à la largeur de l'image
+  let px = l.s * Math.min(W, H); x.font = police(px);
+  let w = x.measureText(l.t).width; const max = W * .95;
+  if (w > max) { px *= max / w; w = max; }
+  return {px, w};
+}
+function textesLibres(x, W, H, final) {
+  libres.forEach((l, i) => {
+    if (!l.t.trim()) return;
+    const {px, w} = mesure(x, l, W, H);
+    x.save(); x.translate(l.x * W, l.y * H); x.rotate(l.r);
+    x.font = police(px); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.lineWidth = px * .14; x.strokeStyle = l.c === '#15181c' || l.c === '#e23a17' ? '#fff' : '#15181c';
+    x.strokeText(l.t, 0, 0); x.fillStyle = l.c; x.fillText(l.t, 0, 0);
+    if (i === choisi && !final) { x.setLineDash([14, 10]); x.lineWidth = 4; x.strokeStyle = '#6db8ff'; x.strokeRect(-w / 2 - 18, -px * .6, w + 36, px * 1.2); }
+    x.restore();
+  });
+}
+function touche(p) {                 // quel texte libre est sous le doigt ?
+  const [W, H] = FORMATS[R.format], x = $('c').getContext('2d'); let t = -1;
+  x.save();
+  libres.forEach((l, i) => {
+    if (!l.t.trim()) return;
+    const {px, w} = mesure(x, l, W, H), a = p.x - l.x * W, b = p.y - l.y * H, c = Math.cos(-l.r), s = Math.sin(-l.r);
+    if (Math.abs(a * c - b * s) < w / 2 + 40 && Math.abs(a * s + b * c) < Math.max(px * .6, 80)) t = i;
+  });
+  x.restore(); return t;
+}
 function dessiner(cv, larg, final) {
   const [W, H] = FORMATS[R.format], k = larg / W, f = FONDS[R.fond] || FONDS.graphite;
   cv.width = Math.round(W * k); cv.height = Math.round(H * k);
@@ -191,18 +231,9 @@ function dessiner(cv, larg, final) {
     x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 40 * k; x.shadowOffsetY = 18 * k;
     x.drawImage(im, -im.width / 2, -im.height / 2);
     x.restore();
-    if (R.filigrane) {
-      // seulement sur la pièce, pour ne pas se mélanger au fond
-      const c = toile(cv.width, cv.height), y = c.getContext('2d'), n = toile(cv.width, cv.height), q = n.getContext('2d');
-      y.scale(k, k); y.beginPath(); y.rect(z.x, z.y, z.w, z.h); y.clip();
-      y.save(); y.translate(pos.x, pos.y); y.rotate(pos.r); y.scale(pos.s, pos.s); y.drawImage(im, -im.width / 2, -im.height / 2); y.restore();
-      q.scale(k, k); motif(q, W, H, 'rgba(255,255,255,.28)', Math.min(W, H) * .075, 2.6);
-      y.setTransform(1, 0, 0, 1, 0, 0); y.globalCompositeOperation = 'destination-in'; y.drawImage(n, 0, 0);
-      y.globalCompositeOperation = 'source-in'; y.fillStyle = 'rgba(255,255,255,.95)'; y.fillRect(0, 0, c.width, c.height);
-      x.drawImage(c, 0, 0, W, H);
-    }
   }
   bande(x, W, H, f, z.b);
+  textesLibres(x, W, H, final);
   if (!im && !final) {
     x.fillStyle = R.fond === 'blanc' || R.fond === 'jaune' ? '#15181c' : '#fff';
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = police(H * .055, false);
@@ -244,7 +275,7 @@ function attente(t, p = 0) { $('attente').hidden = !t; if (t) { $('etape').textC
 async function ouvrir(fichier) {
   if (!fichier) return;
   const n = ++tour; dire(''); modeRetouche(false); attente('Ouverture de la photo…');
-  const url = URL.createObjectURL(fichier);
+  const url = URL.createObjectURL(fichier), avant = !!orig;
   try {
     const i = new Image(); i.src = url; await i.decode();
     if (n !== tour) return;
@@ -252,6 +283,7 @@ async function ouvrir(fichier) {
     orig = toile(Math.round(i.naturalWidth * k), Math.round(i.naturalHeight * k));
     orig.getContext('2d').drawImage(i, 0, 0, orig.width, orig.height);
     coupe = null; echec = false; passe = []; courant = null; galerie();
+    if (avant) { libres = []; lignes(); choisir(-1); }   // nouvelle pièce : on repart sans les anciens textes
   } catch {
     if (n === tour) { attente(); dire("Cette photo ne s'ouvre pas. Essaie avec une autre."); }
     return;
@@ -306,11 +338,12 @@ function boutons() {
 
 // ---------- Doigts : déplacer, agrandir, retoucher ----------
 function modeRetouche(v) {
+  if (v) choisir(-1);
   retouche = v; $('outils').hidden = !v; $('aide').hidden = v;
   $('retouche').textContent = v ? 'Retouche terminée' : 'Retoucher le détourage';
   $('retouche').classList.toggle('on', v); maj();
 }
-const doigts = new Map(); let dernier = null;
+const doigts = new Map(); let dernier = null, surTexte = false;
 const point = e => { const r = $('c').getBoundingClientRect(), W = FORMATS[R.format][0]; return {x:(e.clientX - r.left) * W / r.width, y:(e.clientY - r.top) * W / r.width}; };
 const dansPiece = p => {
   const a = p.x - pos.x, b = p.y - pos.y, c = Math.cos(-pos.r), s = Math.sin(-pos.r);
@@ -331,8 +364,10 @@ function trait(p, q) {
 }
 const cv = $('c');
 cv.addEventListener('pointerdown', e => {
-  if (!(decoupe() ? coupe : orig)) return;
-  cv.setPointerCapture(e.pointerId); const p = point(e); doigts.set(e.pointerId, p);
+  const p = point(e);
+  if (!doigts.size && !retouche) { const t = touche(p); surTexte = t >= 0; if (t !== choisi) choisir(t); }
+  if (!surTexte && !(decoupe() ? coupe : orig)) return;
+  cv.setPointerCapture(e.pointerId); doigts.set(e.pointerId, p);
   if (retouche && doigts.size === 1) {
     const s = toile(coupe.width, coupe.height); s.getContext('2d').drawImage(coupe, 0, 0);
     passe.push(s); if (passe.length > 4) passe.shift();
@@ -344,9 +379,14 @@ cv.addEventListener('pointermove', e => {
   const avant = doigts.get(e.pointerId); if (!avant) return;
   const p = point(e); doigts.set(e.pointerId, p);
   if (retouche) { if (doigts.size === 1) trait(avant, p); return; }
+  const l = surTexte && libres[choisi], [W, H] = FORMATS[R.format];
+  const placer = (dx, dy) => { l.x = Math.min(1, Math.max(0, l.x + dx / W)); l.y = Math.min(1, Math.max(0, l.y + dy / H)); };
+  if (l && doigts.size === 1) { placer(p.x - avant.x, p.y - avant.y); maj(); return; }
   if (doigts.size === 1) { pos.x += p.x - avant.x; pos.y += p.y - avant.y; maj(); return; }
   const [a, b] = [...doigts.values()], m = {x:(a.x + b.x) / 2, y:(a.y + b.y) / 2, d:Math.hypot(a.x - b.x, a.y - b.y), r:Math.atan2(b.y - a.y, b.x - a.x)};
-  if (dernier && dernier.d) {
+  if (l) {
+    if (dernier && dernier.d) { l.s = Math.min(.3, Math.max(.03, l.s * m.d / dernier.d)); l.r += m.r - dernier.r; placer(m.x - dernier.x, m.y - dernier.y); $('tailleLibre').value = l.s * 100; maj(); }
+  } else if (dernier && dernier.d) {
     const s = Math.min(20, Math.max(.05, pos.s * m.d / dernier.d)), k = s / pos.s, r = m.r - dernier.r;
     const dx = (pos.x - dernier.x) * k, dy = (pos.y - dernier.y) * k;
     pos = {s, r:pos.r + r, x:m.x + dx * Math.cos(r) - dy * Math.sin(r), y:m.y + dx * Math.sin(r) + dy * Math.cos(r)};
@@ -356,6 +396,33 @@ cv.addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { doigts.delete(e.pointerId); dernier = null; });
 cv.addEventListener('wheel', e => { if (!orig || retouche) return; e.preventDefault(); pos.s = Math.min(20, Math.max(.05, pos.s * (e.deltaY < 0 ? 1.06 : .94))); maj(); }, {passive:false});
+
+// ---------- Textes libres ----------
+function choisir(i) {
+  choisi = i; const l = libres[i]; $('reglLibre').hidden = !l;
+  if (l) { $('tailleLibre').value = l.s * 100; for (const b of $('couleurs').children) { b.classList.toggle('on', b.dataset.v === l.c); b.setAttribute('aria-pressed', b.dataset.v === l.c); } }
+  maj();
+}
+function lignes() {
+  $('libres').replaceChildren(...libres.map((l, i) => {
+    const d = document.createElement('div'), t = document.createElement('input'), x = document.createElement('button');
+    d.className = 'libre'; t.type = 'text'; t.maxLength = 40; t.value = l.t; t.placeholder = 'Prix, état, référence…'; t.autocomplete = 'off';
+    t.setAttribute('aria-label', 'Texte à placer ' + (i + 1));
+    t.oninput = () => { l.t = t.value; maj(); }; t.onfocus = () => { if (retouche) modeRetouche(false); choisir(i); };
+    x.textContent = 'Supprimer'; x.onclick = () => { libres.splice(i, 1); lignes(); choisir(-1); };
+    d.append(t, x); return d;
+  }));
+}
+$('ajouter').onclick = () => {
+  const [W, H] = FORMATS[R.format], z = zone(W, H);
+  libres.push({t:'', x:(z.x + z.w / 2) / W, y:(z.y + z.h * (.15 + .14 * (libres.length % 6))) / H, s:.1, r:0, c:'#ffffff'});
+  lignes(); $('libres').lastChild.firstChild.focus();
+};
+$('tailleLibre').oninput = e => { if (libres[choisi]) { libres[choisi].s = e.target.value / 100; maj(); } };
+for (const k in COULEURS) {
+  const b = document.createElement('button'); b.dataset.v = k; b.textContent = COULEURS[k]; b.style.background = k; b.style.color = k === '#ffffff' || k === '#ffd22e' ? '#15181c' : '#fff';
+  b.onclick = () => { if (libres[choisi]) { libres[choisi].c = k; choisir(choisi); } }; $('couleurs').append(b);
+}
 
 // ---------- Sortie ----------
 async function fichier() {
@@ -385,7 +452,7 @@ $('partager').onclick = async () => {
 };
 
 // ---------- Mes photos (gardées dans le téléphone) ----------
-const GARDES = ['texte', 'texte2', 'place', 'fond', 'format', 'detourer', 'filigrane'], MAX = 40;
+const GARDES = ['texte', 'texte2', 'place', 'fond', 'format', 'detourer'], MAX = 40;
 const base = new Promise((ok, non) => {
   const o = indexedDB.open(CLE, 1);
   o.onupgradeneeded = () => o.result.createObjectStore('photos', {keyPath:'id'});
@@ -400,7 +467,7 @@ const enBlob = (c, type, q) => new Promise(o => c.toBlob(o, type, q));
 async function garderPhoto() {
   const id = courant ??= Date.now(), im = orig, dec = coupe, m = toile(1, 1);
   dessiner(m, 360, true);
-  const f = {id, pos:{...pos}, echec, r:Object.fromEntries(GARDES.map(k => [k, R[k]]))};
+  const f = {id, pos:{...pos}, echec, libres:libres.map(l => ({...l})), r:Object.fromEntries(GARDES.map(k => [k, R[k]]))};
   try {
     [f.orig, f.coupe, f.mini] = await Promise.all([enBlob(im, 'image/jpeg', .93), dec ? enBlob(dec, 'image/png') : null, enBlob(m, 'image/jpeg', .85)]);
     await stock('readwrite', s => s.put(f));
@@ -420,7 +487,8 @@ async function rouvrir(id) {
     const [o, c] = await Promise.all([enToile(f.orig), f.coupe && enToile(f.coupe)]);
     if (n !== tour) return;
     orig = o; coupe = c || null; echec = f.echec; pos = {...f.pos}; passe = []; courant = id; Object.assign(R, f.r); garder();
-    $('texte').value = R.texte; $('texte2').value = R.texte2; $('detourer').checked = R.detourer; $('filigrane').checked = R.filigrane;
+    $('texte').value = R.texte; $('texte2').value = R.texte2; $('detourer').checked = R.detourer;
+    libres = (f.libres || []).map(l => ({...l})); choisi = -1; lignes();
     voirChoix.forEach(v => v());
     $('actions').hidden = false; attente(); boutons(); maj(); galerie(); scrollTo({top:0, behavior:'smooth'});
   } catch (e) { console.error(e); if (n === tour) { attente(); boutons(); dire('Cette photo ne s’ouvre plus.'); } }
@@ -472,8 +540,7 @@ for (const k in FONDS) {
   const b = document.createElement('button'); b.dataset.v = k; b.setAttribute('aria-label', NOMS[k]); b.append(toile(160, 160)); $('fonds').append(b);
 }
 choix('fonds', 'fond'); choix('places', 'place'); choix('formats', 'format');
-$('detourer').checked = R.detourer; $('filigrane').checked = R.filigrane;
-$('filigrane').onchange = e => { R.filigrane = e.target.checked; garder(); maj(); };
+$('detourer').checked = R.detourer;
 $('detourer').onchange = async e => {
   R.detourer = e.target.checked; echec = false; garder(); dire(''); modeRetouche(false);
   const n = ++tour; attente();

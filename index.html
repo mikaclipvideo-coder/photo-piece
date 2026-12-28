@@ -109,6 +109,8 @@ input[type=range]{width:100%;accent-color:#ff5a36;height:36px}
 <label class="c"><input type="checkbox" id="detourer">Enlever le décor derrière la pièce</label>
 <label class="t">Nom écrit dans le fond<input type="text" id="marque" maxlength="24" autocomplete="off"></label>
 <p class="p">Les photos restent dans ton téléphone, rien n'est envoyé.</p>
+<p class="p">Version 4</p>
+<button id="nouvelle" hidden style="width:100%;margin-top:10px">Nouvelle version prête : appuyer pour l'avoir</button>
 </main>
 
 <script type="module">
@@ -556,8 +558,15 @@ if ('serviceWorker' in navigator) {
     if (crossOriginIsolated || orig || !/Chrome\//.test(navigator.userAgent) || sessionStorage.getItem(CLE + '-vite')) return;
     sessionStorage.setItem(CLE + '-vite', '1'); location.reload();
   };
-  navigator.serviceWorker.addEventListener('controllerchange', vite);
-  navigator.serviceWorker.register('sw.js').then(() => { if (navigator.serviceWorker.controller) vite(); }).catch(() => {});
+  // Mise à jour : on recharge seul si aucune photo n'est en cours, sinon on propose.
+  let deja = !!navigator.serviceWorker.controller;
+  $('nouvelle').onclick = () => location.reload();
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!deja) { deja = true; vite(); return; }
+    if (orig || $('texte').matches(':focus')) $('nouvelle').hidden = false; else location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); if (navigator.serviceWorker.controller) vite(); }).catch(() => {});
 }
 </script>
 </body>

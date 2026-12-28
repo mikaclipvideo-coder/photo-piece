@@ -1,11 +1,11 @@
 // Garde la page et l'outil de détourage en mémoire pour marcher sans internet.
 // Le site des dés partage la même adresse : ne jamais effacer ses caches.
-const PAGE = 'aurmikauto-photo-v3', OUTIL = 'aurmikauto-outil-1.7.0';
+const PAGE = 'aurmikauto-photo-v4', OUTIL = 'aurmikauto-outil-1.7.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'lib/barlow-condensed-800-italic.woff2', 'lib/barlow-condensed-600.woff2'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(PAGE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(PAGE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -33,7 +33,8 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => ranger(OUTIL, e.request, res))));
   } else if (u.origin === location.origin) {
     // Page : réseau d'abord, pour recevoir les mises à jour.
-    e.respondWith(fetch(e.request).then(res => ranger(PAGE, e.request, res))
+    // no-cache : demande toujours à GitHub s'il y a du nouveau (sinon 10 minutes de retard).
+    e.respondWith(fetch(e.request.url, {cache: 'no-cache'}).then(res => ranger(PAGE, e.request, res))
       .catch(() => caches.match(e.request, {ignoreSearch: true}).then(r => r || Response.error())).then(isoler));
   }
 });
